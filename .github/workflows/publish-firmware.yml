@@ -1,0 +1,37 @@
+name: Publish firmware to release
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: '编译 run 编号'
+        required: true
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-22.04
+    steps:
+    - name: Download artifact
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        gh run download "${{ github.event.inputs.run_id }}" --repo "${{ github.repository }}" --dir fwout
+        echo "=== 产物清单 ==="
+        find fwout -type f -printf '%10s  %p\n' | sort -n
+
+    - name: Create release and upload assets
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        TAG="firmware-${{ github.event.inputs.run_id }}"
+        gh release create "$TAG" --repo "${{ github.repository }}" --title "固件 $TAG" --notes "转存 run ${{ github.event.inputs.run_id }} 的编译产物。作者：牧歌"
+        cd fwout
+        find . -type f \( -name "*-combined-efi.img.gz" -o -name "sha256sums" -o -name "*.manifest" \) -size -2G | while IFS= read -r f; do
+          echo "上传 $f ($(stat -c%s "$f") 字节)"
+          gh release upload "$TAG" "$f" --repo "${{ github.repository }}" --clobber
+        done
+        gh release view "$TAG" --repo "${{ github.repository }}" --json assets --jq '.assets[] | "\(.name) \(.size) 字节"'
